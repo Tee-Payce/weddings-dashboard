@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
+    turbopackMemoryEviction: "full",
+    preloadEntriesOnStart: false,
   },
   cacheComponents: true,
   partialPrefetching: true,
