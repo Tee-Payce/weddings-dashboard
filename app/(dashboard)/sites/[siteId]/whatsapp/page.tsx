@@ -29,6 +29,7 @@ interface QueueItem {
   fullName: string;
   phoneE164: string;
   inviteCode: string;
+  partySize: number;
   messageBody: string;
   waUrl: string;
 }
@@ -227,7 +228,7 @@ export default function WhatsAppPage({
               ? "Invitation Message Template"
               : "Pending RSVP Reminder Template"
           }
-          hint="Placeholders: {guest_name}, {full_name}, {couple_names}, {wedding_date}, {rsvp_deadline}, {rsvp_link}"
+          hint="Placeholders: {guest_name}, {full_name}, {couple_names}, {wedding_date}, {rsvp_deadline}, {rsvp_link}, {plus_one_note} (auto-adjusts by party size)"
         >
           <textarea
             rows={4}
@@ -284,6 +285,7 @@ export default function WhatsAppPage({
                 <th className="w-10 py-2" />
                 <th className="py-2 pr-4 font-medium">Guest</th>
                 <th className="py-2 pr-4 font-medium">Phone</th>
+                <th className="py-2 pr-4 font-medium">Party</th>
                 <th className="py-2 pr-4 font-medium">Status</th>
                 <th className="py-2 font-medium">Reminders</th>
               </tr>
@@ -291,14 +293,14 @@ export default function WhatsAppPage({
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-8 text-center text-xs text-muted-foreground">
+                  <td colSpan={6} className="py-8 text-center text-xs text-muted-foreground">
                     <Loader2 className="mr-2 inline h-4 w-4 animate-spin" />
                     Loading guests…
                   </td>
                 </tr>
               ) : eligible.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="py-10 text-center text-xs text-muted-foreground">
+                  <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
                     {messageType === "reminder"
                       ? "No pending RSVPs right now — everyone has responded!"
                       : "Add guests in the Invite List tab first."}
@@ -321,6 +323,17 @@ export default function WhatsAppPage({
                       <td className="py-3 pr-4 font-medium">{inv.full_name}</td>
                       <td className="py-3 pr-4 text-xs text-muted-foreground">
                         {inv.phone_e164 || "Missing phone"}
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-medium ${
+                            inv.party_size > 1
+                              ? "bg-sage-soft text-sage-deep"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {inv.party_size > 1 ? `${inv.party_size} (plus one)` : "1 (no +1)"}
+                        </span>
                       </td>
                       <td className="py-3 pr-4">
                         <InviteStatusBadge status={inv.status} />
@@ -349,7 +362,12 @@ export default function WhatsAppPage({
                 <h3 className="mt-1 font-display text-2xl font-medium">
                   {currentItem.fullName}
                 </h3>
-                <p className="text-xs text-muted-foreground">{currentItem.phoneE164}</p>
+                <p className="text-xs text-muted-foreground">
+                  {currentItem.phoneE164} ·{" "}
+                  {currentItem.partySize > 1
+                    ? `Party of ${currentItem.partySize} (plus one allowed)`
+                    : "Single invitation (no plus one)"}
+                </p>
               </div>
               <button
                 type="button"

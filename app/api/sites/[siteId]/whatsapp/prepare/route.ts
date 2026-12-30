@@ -153,6 +153,8 @@ export async function POST(
         rsvpDeadline: site.rsvp_deadline,
         baseUrl: site.base_url,
         inviteCode: inv.invite_code,
+        partySize: inv.party_size,
+        messageType: d.messageType,
       });
 
       queue.push({
@@ -160,6 +162,7 @@ export async function POST(
         fullName: inv.full_name,
         phoneE164: inv.phone_e164,
         inviteCode: inv.invite_code,
+        partySize: inv.party_size,
         status: inv.status,
         messageBody,
         waUrl: buildWhatsAppUrl(inv.phone_e164, messageBody),
