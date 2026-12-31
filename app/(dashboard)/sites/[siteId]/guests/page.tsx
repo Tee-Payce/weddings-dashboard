@@ -4,10 +4,12 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Papa from "papaparse";
 import {
+  Check,
   Download,
   FileSpreadsheet,
   Loader2,
   MessageCircle,
+  Pencil,
   Search,
   Smartphone,
   Trash2,
@@ -23,6 +25,7 @@ import {
   InviteStatusBadge,
   inputClass,
 } from "@/components/ui/primitives";
+import { ContactImportGuide } from "@/components/guests/ContactImportGuide";
 import {
   isContactPickerSupported,
   parseVCard,
@@ -30,7 +33,17 @@ import {
   type PickedContact,
 } from "@/lib/contacts";
 import { COUNTRY_OPTIONS } from "@/lib/phone";
-import type { InvitationRow } from "@/lib/db";
+import type { InvitationRow, InviteStatus } from "@/lib/db";
+
+interface EditGuestForm {
+  fullName: string;
+  phone: string;
+  email: string;
+  partySize: number;
+  plusOneAllowed: boolean;
+  groupTag: string;
+  status: InviteStatus;
+}
 
 interface PreviewContact extends PickedContact {
   selected: boolean;
@@ -70,6 +83,20 @@ export default function GuestsPage({
     groupTag: "",
   });
   const [addingManual, setAddingManual] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+
+  // Inline row edit state
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState<EditGuestForm>({
+    fullName: "",
+    phone: "",
+    email: "",
+    partySize: 1,
+    plusOneAllowed: false,
+    groupTag: "",
+    status: "not_invited",
+  });
+  const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
     const id = requestAnimationFrame(() => {
@@ -254,10 +281,95 @@ export default function GuestsPage({
         method: "DELETE",
       });
       if (!res.ok) throw new Error("Delete failed");
+      if (editingId === id) setEditingId(null);
       toast.success("Guest removed");
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not delete guest");
+    }
+  };
+
+  const startEdit = (inv: InvitationRow) => {
+    setEditingId(inv.id);
+    setEditForm({
+      fullName: inv.full_name,
+      phone: inv.phone_e164 || inv.phone_raw || "",
+      email: inv.email || "",
+      partySize: inv.party_size,
+      plusOneAllowed: inv.plus_one_allowed,
+      groupTag: inv.group_tag || "",
+      status: inv.status,
+    });
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+  };
+
+  const handleSaveEdit = async (id: string) => {
+    const trimmedName = editForm.fullName.trim();
+    if (!trimmedName) {
+      toast.error("Full name is required.");
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      const res = await fetch(`/api/sites/${siteId}/invitations/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: trimmedName,
+          phone: editForm.phone.trim() || null,
+          email: editForm.email.trim() || null,
+          defaultCountry,
+          partySize: Math.min(20, Math.max(1, Number(editForm.partySize) || 1)),
+          plusOneAllowed: editForm.plusOneAllowed,
+          groupTag: editForm.groupTag.trim() || null,
+          status: editForm.status,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        invitation?: InvitationRow;
+        error?: string;
+      };
+      if (!res.ok) throw new Error(json.error ?? "Could not update guest");
+
+      if (json.invitation) {
+        const updated = json.invitation;
+        setInvitations((prev) => {
+          if (statusFilter !== "all" && updated.status !== statusFilter) {
+            return prev.filter((item) => item.id !== id);
+          }
+          return prev.map((item) => (item.id === id ? updated : item));
+        });
+      } else {
+        await load();
+      }
+      setEditingId(null);
+      toast.success("Guest updated");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not update guest");
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleEditKeyDown = (e: React.KeyboardEvent, id: string) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      cancelEdit();
+    } else if (e.key === "Enter" && !savingEdit) {
+      const target = e.target as HTMLElement;
+      const isTextInput =
+        target.tagName === "INPUT" &&
+        !["checkbox", "radio", "button", "submit"].includes(
+          (target as HTMLInputElement).type,
+        );
+      if (isTextInput) {
+        e.preventDefault();
+        void handleSaveEdit(id);
+      }
     }
   };
 
@@ -409,6 +521,12 @@ export default function GuestsPage({
         )}
       </Card>
 
+      {/* How-to Guide for Exporting, Importing & Setting Individual Invites */}
+      <ContactImportGuide
+        open={showGuide}
+        onToggle={() => setShowGuide((v) => !v)}
+      />
+
       {/* Contact Selection Preview Modal */}
       {previewList.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
@@ -534,42 +652,217 @@ export default function GuestsPage({
                 </tr>
               ) : invitations.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground">
-                    No guests yet. Use the importer above to pick contacts from your phone or upload a list.
+                  <td colSpan={6} className="py-10 text-center text-xs text-muted-foreground space-y-2">
+                    <p>
+                      No guests yet. Use the importer above to pick contacts from your phone or upload a list.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setShowGuide(true)}
+                      className="font-medium text-sage-deep underline underline-offset-2 hover:opacity-80 cursor-pointer"
+                    >
+                      Need help exporting from iPhone or Android? Open the How-to Guide
+                    </button>
                   </td>
                 </tr>
               ) : (
-                invitations.map((inv) => (
-                  <tr key={inv.id} className="border-b border-border/60 last:border-0">
-                    <td className="py-3 pr-4">
-                      <p className="font-medium text-foreground">{inv.full_name}</p>
-                      {inv.group_tag && (
-                        <span className="text-[11px] text-muted-foreground">{inv.group_tag}</span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-4 text-xs text-muted-foreground">
-                      <p>{inv.phone_e164 || inv.phone_raw || "—"}</p>
-                      {inv.email && <p>{inv.email}</p>}
-                    </td>
-                    <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
-                      {inv.invite_code}
-                    </td>
-                    <td className="py-3 pr-4 text-xs">{inv.party_size}</td>
-                    <td className="py-3 pr-4">
-                      <InviteStatusBadge status={inv.status} />
-                    </td>
-                    <td className="py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(inv.id)}
-                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
-                        title="Remove guest"
+                invitations.map((inv) => {
+                  const isEditing = editingId === inv.id;
+                  if (isEditing) {
+                    return (
+                      <tr
+                        key={inv.id}
+                        className="border-b border-border/60 bg-sage-soft/25 last:border-0"
+                        onKeyDown={(e) => handleEditKeyDown(e, inv.id)}
                       >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
-                  </tr>
-                ))
+                        <td className="py-2.5 pr-3 align-top">
+                          <div className="space-y-1.5 min-w-[160px]">
+                            <input
+                              type="text"
+                              autoFocus
+                              aria-label="Full Name"
+                              value={editForm.fullName}
+                              onChange={(e) =>
+                                setEditForm((prev) => ({ ...prev, fullName: e.target.value }))
+                              }
+                              placeholder="Full name"
+                              className="h-8 w-full rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                            />
+                            <input
+                              type="text"
+                              aria-label="Group tag"
+                              value={editForm.groupTag}
+                              onChange={(e) =>
+                                setEditForm((prev) => ({ ...prev, groupTag: e.target.value }))
+                              }
+                              placeholder="Group (e.g. Family)"
+                              className="h-7 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] text-muted-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                            />
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 align-top">
+                          <div className="space-y-1.5 min-w-[160px]">
+                            <input
+                              type="text"
+                              aria-label="Phone"
+                              value={editForm.phone}
+                              onChange={(e) =>
+                                setEditForm((prev) => ({ ...prev, phone: e.target.value }))
+                              }
+                              placeholder="Phone (e.g. 0771234567)"
+                              className="h-8 w-full rounded-lg border border-border bg-surface px-2.5 text-xs text-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                            />
+                            <input
+                              type="email"
+                              aria-label="Email"
+                              value={editForm.email}
+                              onChange={(e) =>
+                                setEditForm((prev) => ({ ...prev, email: e.target.value }))
+                              }
+                              placeholder="Email (optional)"
+                              className="h-7 w-full rounded-lg border border-border bg-surface px-2.5 text-[11px] text-muted-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                            />
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 align-top font-mono text-xs text-muted-foreground">
+                          <span className="inline-flex h-8 items-center">{inv.invite_code}</span>
+                        </td>
+                        <td className="py-2.5 pr-3 align-top">
+                          <div className="space-y-1.5">
+                            <input
+                              type="number"
+                              min={1}
+                              max={20}
+                              aria-label="Seats"
+                              value={editForm.partySize}
+                              onChange={(e) =>
+                                setEditForm((prev) => ({
+                                  ...prev,
+                                  partySize: Math.min(
+                                    20,
+                                    Math.max(1, Number(e.target.value) || 1),
+                                  ),
+                                }))
+                              }
+                              className="h-8 w-16 rounded-lg border border-border bg-surface px-2 text-center text-xs text-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                            />
+                            <label className="flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer whitespace-nowrap">
+                              <input
+                                type="checkbox"
+                                checked={editForm.plusOneAllowed}
+                                onChange={(e) =>
+                                  setEditForm((prev) => ({
+                                    ...prev,
+                                    plusOneAllowed: e.target.checked,
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded accent-sage-deep"
+                              />
+                              +1 allowed
+                            </label>
+                          </div>
+                        </td>
+                        <td className="py-2.5 pr-3 align-top">
+                          <select
+                            aria-label="Status"
+                            value={editForm.status}
+                            onChange={(e) =>
+                              setEditForm((prev) => ({
+                                ...prev,
+                                status: e.target.value as InviteStatus,
+                              }))
+                            }
+                            className="h-8 rounded-lg border border-border bg-surface px-2 text-xs text-foreground focus:border-lavender-deep focus:outline-none focus:ring-2 focus:ring-lavender/50"
+                          >
+                            <option value="not_invited">Not Invited</option>
+                            <option value="pending">Pending</option>
+                            <option value="accepted">Accepted</option>
+                            <option value="declined">Declined</option>
+                          </select>
+                        </td>
+                        <td className="py-2.5 text-right align-top">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleSaveEdit(inv.id)}
+                              disabled={savingEdit}
+                              className="rounded-lg bg-sage-deep p-1.5 text-white hover:bg-sage-deep/90 disabled:opacity-50 cursor-pointer"
+                              title="Save changes (Enter)"
+                              aria-label="Save changes"
+                            >
+                              {savingEdit ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Check className="h-4 w-4" />
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={cancelEdit}
+                              disabled={savingEdit}
+                              className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 cursor-pointer"
+                              title="Cancel (Esc)"
+                              aria-label="Cancel editing"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  return (
+                    <tr key={inv.id} className="border-b border-border/60 last:border-0">
+                      <td className="py-3 pr-4">
+                        <p className="font-medium text-foreground">{inv.full_name}</p>
+                        {inv.group_tag && (
+                          <span className="text-[11px] text-muted-foreground">{inv.group_tag}</span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4 text-xs text-muted-foreground">
+                        <p>{inv.phone_e164 || inv.phone_raw || "—"}</p>
+                        {inv.email && <p>{inv.email}</p>}
+                      </td>
+                      <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
+                        {inv.invite_code}
+                      </td>
+                      <td className="py-3 pr-4 text-xs">
+                        <span>{inv.party_size}</span>
+                        {inv.plus_one_allowed && (
+                          <span className="ml-1.5 rounded-full bg-sage-soft px-1.5 py-0.5 text-[10px] font-medium text-sage-deep">
+                            +1
+                          </span>
+                        )}
+                      </td>
+                      <td className="py-3 pr-4">
+                        <InviteStatusBadge status={inv.status} />
+                      </td>
+                      <td className="py-3 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEdit(inv)}
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-lavender-soft hover:text-lavender-deep cursor-pointer"
+                            title="Edit guest"
+                            aria-label={`Edit ${inv.full_name}`}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDelete(inv.id)}
+                            className="rounded-lg p-1.5 text-muted-foreground hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                            title="Remove guest"
+                            aria-label={`Remove ${inv.full_name}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
