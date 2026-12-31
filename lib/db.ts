@@ -35,6 +35,15 @@ export function getDb() {
   return globalForDb.__weddingDashSql;
 }
 
+export async function keepAlive(): Promise<void> {
+  const sql = getDb();
+  await sql`
+    INSERT INTO public.keepalive (id, pinged_at)
+    VALUES (1, NOW())
+    ON CONFLICT (id) DO UPDATE SET pinged_at = NOW()
+  `;
+}
+
 export type UserRole = "superadmin" | "client";
 export type HealthStatus = "online" | "degraded" | "offline" | "unknown";
 export type InviteStatus = "not_invited" | "pending" | "accepted" | "declined";

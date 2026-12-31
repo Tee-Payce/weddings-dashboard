@@ -421,6 +421,18 @@ CREATE TABLE public.audit_logs (
 
 CREATE INDEX idx_audit_logs_site_time
   ON public.audit_logs(site_id, created_at DESC);
+
+-- =========================================================
+-- 12. KEEPALIVE (Pinged by GET /api/keepalive)
+-- =========================================================
+CREATE TABLE IF NOT EXISTS public.keepalive (
+  id                INTEGER PRIMARY KEY,
+  pinged_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO public.keepalive (id, pinged_at)
+VALUES (1, NOW())
+ON CONFLICT (id) DO UPDATE SET pinged_at = NOW();
 ```
 
 ---
@@ -470,6 +482,7 @@ ALTER TABLE public.whatsapp_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_budgets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.site_configs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.keepalive ENABLE ROW LEVEL SECURITY;
 
 -- Profiles
 CREATE POLICY profiles_select_own ON public.profiles
